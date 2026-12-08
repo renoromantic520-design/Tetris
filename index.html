@@ -322,7 +322,7 @@
     <div class="header">
         <div class="brand">TETRIS</div>
         <div class="top-ctrls">
-            <div class="ctrl-icon-btn" id="btn-sound">🎵</div>
+            <button type="button" class="ctrl-icon-btn" id="btn-sound" aria-label="游戏音效" aria-pressed="true">🎵</button>
             <div class="ctrl-icon-btn" id="btn-pause">⏸</div>
         </div>
     </div>
@@ -521,32 +521,57 @@
 
     // --- 音效引擎 ---
     let audioCtx = null;
-    function initAudio() {
+    let audioOutput = null;
+    let audioResume = null;
+
+    function unlockAudio() {
+        if (!soundEnabled) return;
+
         try {
-            if (!audioCtx) {
+            if (!audioCtx || audioCtx.state === 'closed') {
                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
                 if (!AudioContextClass) return;
-                audioCtx = new AudioContextClass();
+                const context = new AudioContextClass();
+                const output = context.createGain();
+                output.connect(context.destination);
+                audioCtx = context;
+                audioOutput = output;
             }
-            if (audioCtx.state === 'suspended') {
-                const p = audioCtx.resume();
-                if (p && typeof p.catch === 'function') p.catch(() => {});
+
+            // Safari 可能在切回游戏后进入 interrupted 状态。
+            if (audioCtx.state !== 'running') {
+                audioResume = Promise.resolve(audioCtx.resume()).catch(() => {});
             }
         } catch (e) {}
     }
 
+    // 触摸抬起或点击时浏览器已确认用户操作，包括点掉开局引导的那次触摸。
+    document.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
+    document.addEventListener('click', unlockAudio, { capture: true });
+
     function playSound(type, delay = 0) {
-        if (!soundEnabled) return;
+        if (!soundEnabled || !audioCtx) return;
+
+        if (audioCtx.state === 'running') {
+            scheduleSound(type, delay);
+        } else if (audioResume) {
+            const context = audioCtx;
+            const requestedAt = performance.now();
+            void audioResume.then(() => {
+                // 唤醒过慢时跳过这一声，避免旧音效在稍后突然一起响。
+                if (soundEnabled && audioCtx === context && context.state === 'running' &&
+                    performance.now() - requestedAt < 250) {
+                    scheduleSound(type, delay);
+                }
+            });
+        }
+    }
+
+    function scheduleSound(type, delay) {
         try {
-            initAudio();
-            if (!audioCtx) return;
-            if (audioCtx.state === 'suspended') {
-                const p = audioCtx.resume();
-                if (p && typeof p.catch === 'function') p.catch(() => {});
-            }
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
-            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.connect(gain); gain.connect(audioOutput);
             const now = audioCtx.currentTime + delay;
 
             if (type === 'rotate') {
@@ -580,7 +605,7 @@
                 impactGain.gain.setValueAtTime(.19, now);
                 impactGain.gain.exponentialRampToValueAtTime(.001, now + .18);
                 impact.connect(impactGain);
-                impactGain.connect(audioCtx.destination);
+                impactGain.connect(audioOutput);
                 impact.start(now);
                 impact.stop(now + .18);
             }
@@ -590,8 +615,14 @@
     btnSound.addEventListener('click', (e) => {
         e.stopPropagation();
         soundEnabled = !soundEnabled;
-        if (soundEnabled) { btnSound.innerText = "🎵"; btnSound.classList.remove('mute-active'); initAudio(); }
-        else { btnSound.innerText = "🔇"; btnSound.classList.add('mute-active'); }
+        btnSound.textContent = soundEnabled ? '🎵' : '🔇';
+        btnSound.classList.toggle('mute-active', !soundEnabled);
+        btnSound.setAttribute('aria-pressed', String(soundEnabled));
+        if (audioOutput) audioOutput.gain.value = soundEnabled ? 1 : 0;
+        if (soundEnabled) {
+            unlockAudio();
+            playSound('rotate');
+        }
     });
 
     function initQueue() {
@@ -935,9 +966,6 @@
 
         // 阻止 Safari 页面滚动、回弹和手势导航干扰游戏。
         if (e.cancelable) e.preventDefault();
-        // iOS Safari / 主屏 App 必须在用户手势中唤醒 AudioContext。
-        if (soundEnabled) initAudio();
-
         if (inTutorial) {
             e.stopPropagation();
             closeTutorial();

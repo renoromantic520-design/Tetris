@@ -257,31 +257,28 @@
         .line-clear-fx {
             position: absolute; inset: 0; z-index: 8; pointer-events: none;
             display: flex; align-items: center; justify-content: center;
-            opacity: 0;
         }
-        .line-clear-fx.show { animation: clearFlash 0.48s ease-out forwards; }
-        .clear-burst {
-            position: absolute; width: 70%; height: 24%; border-radius: 50%;
-            border: 3px solid rgba(255,255,255,.9);
-            box-shadow: 0 0 18px rgba(255,255,255,.8), 0 0 45px rgba(66,133,244,.7);
-            opacity: 0;
-        }
-        .line-clear-fx.show .clear-burst { animation: burst 0.48s ease-out forwards; }
         .clear-text {
-            position: relative; z-index: 2; font-weight: 900; font-style: italic;
+            font-weight: 900; font-style: italic;
             font-size: clamp(22px, 9vw, 42px); letter-spacing: 2px;
-            text-shadow: 0 0 8px #fff, 0 0 22px currentColor;
-            transform: scale(.45) rotate(-4deg); opacity: 0;
+            color: var(--label-color);
+            text-shadow: 0 2px 5px #000, 0 0 12px currentColor;
+            opacity: 0;
         }
-        .line-clear-fx.show .clear-text { animation: clearText .48s cubic-bezier(.2,1.5,.4,1) forwards; }
-        .line-clear-fx.one .clear-text { color:#fff; }
-        .line-clear-fx.two .clear-text { color:#FBBC05; }
-        .line-clear-fx.three .clear-text { color:#34A853; }
-        .line-clear-fx.four .clear-text { color:#fff; font-size:clamp(28px,11vw,50px); }
-        .line-clear-fx.four .clear-burst { box-shadow:0 0 20px #fff,0 0 55px #FBBC05,0 0 90px #EA4335; border-width:4px; }
-        @keyframes clearFlash { 0%{opacity:0;background:rgba(255,255,255,0)} 12%{opacity:1;background:rgba(255,255,255,.16)} 100%{opacity:0;background:rgba(255,255,255,0)} }
-        @keyframes burst { 0%{transform:scale(.2);opacity:.9} 100%{transform:scale(1.45);opacity:0} }
-        @keyframes clearText { 0%{transform:scale(.45) rotate(-4deg);opacity:0} 25%{transform:scale(1.12) rotate(2deg);opacity:1} 100%{transform:scale(1) rotate(0);opacity:0} }
+        .line-clear-fx.show .clear-text {
+            animation: clearText var(--label-duration) ease-out var(--impact-delay) both;
+        }
+        .line-clear-fx.four .clear-text {
+            font-size: clamp(28px, 11vw, 50px);
+            color: #fff;
+            text-shadow: 0 2px 5px #000, 0 0 14px #FBBC05, 0 0 26px #EA4335;
+        }
+        @keyframes clearText {
+            0% { opacity: 0; transform: scale(.74); }
+            18% { opacity: 1; transform: scale(1.10); }
+            32%, 64% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(1); }
+        }
         .score-pop {
             position:absolute; right:4px; top:10px; z-index:9; pointer-events:none;
             font-size:14px; font-weight:900; color:#FBBC05; opacity:0;
@@ -289,8 +286,15 @@
         }
         .score-pop.show { animation: scorePop .7s ease-out forwards; }
         @keyframes scorePop { 0%{opacity:0;transform:translateY(8px) scale(.7)} 20%{opacity:1;transform:translateY(0) scale(1.15)} 100%{opacity:0;transform:translateY(-28px) scale(1)} }
-        #gameCanvas.line-shake { animation: boardShake .22s ease-out; }
-        @keyframes boardShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-3px)} 50%{transform:translateX(3px)} 75%{transform:translateX(-2px)} }
+        @media (prefers-reduced-motion: reduce) {
+            .line-clear-fx.show .clear-text, .score-pop.show {
+                animation-name: clearFade;
+            }
+        }
+        @keyframes clearFade {
+            0%, 100% { opacity: 0; }
+            5%, 60% { opacity: 1; }
+        }
 
         .bottom-nav-text {
             display: none;
@@ -333,11 +337,10 @@
 
             <div class="canvas-container">
                 <canvas id="gameCanvas" width="300" height="600"></canvas>
-        <div class="line-clear-fx" id="lineClearFx" aria-hidden="true">
-            <div class="clear-burst"></div>
-            <div class="clear-text" id="clearText">SINGLE!</div>
-        </div>
-        <div class="score-pop" id="scorePop">+100</div>
+                <div class="line-clear-fx" id="lineClearFx" aria-hidden="true">
+                    <div class="clear-text" id="clearText"></div>
+                </div>
+                <div class="score-pop" id="scorePop" aria-hidden="true"></div>
 
                 
                 <div id="pauseOverlay" class="pause-overlay">
@@ -410,6 +413,13 @@
     const ROW = 20;
     const COL = 10;
     const BLOCK_SIZE = 30;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const LINE_CLEAR_STYLES = [null,
+        { label: 'SINGLE!', sound: 'single', color: '#D8EEFF', impact: 26, stagger: 0, burst: 150, labelDuration: 300, fragments: 1 },
+        { label: 'DOUBLE!', sound: 'double', color: '#FBBC05', impact: 34, stagger: 25, burst: 245, labelDuration: 380, fragments: 2 },
+        { label: 'TRIPLE!', sound: 'triple', color: '#7EF5AC', impact: 40, stagger: 25, burst: 285, labelDuration: 430, fragments: 2 },
+        { label: 'TETRIS!', sound: 'tetris', color: '#FFCD53', impact: 60, stagger: 0, burst: 390, labelDuration: 520, fragments: 3 },
+    ];
 
     const COLORS = [null, '#4285F4', '#EA4335', '#FBBC05', '#34A853', '#a000f0', '#f0a000', '#00f0f0'];
     const SHAPES = [
@@ -440,23 +450,17 @@
     let currentPiece = { matrix: null, x: 0, y: 0 };
     let pieceQueue = [];
 
-    let touchStartX = 0;
-    let touchStartY = 0;
-    let lastGridX = 0; 
-    let lastGridY = 0; 
-    let isSwipeAction = false;
-let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动 
-    
-    // 🔒 连落防御核心双锁机制
-    let hasHardDroppedThisTouch = false; 
-    let lastHardDropTime = 0;
+    let lineClearEffects = [];
+    let activeTouch = null;
+    let lastHardDropTime = -Infinity;
     let inputLockedUntil = 0;       // 锁定当前触摸事件，防止新方块继承旧手势
     let pieceSerial = 0;            // 每个方块唯一编号，避免旧输入作用到新方块
 
     const SWIPE_THRESHOLD_X = 22; 
     const SWIPE_THRESHOLD_Y = 18; 
+    const SWIPE_DIRECTION_RATIO = 1.35;
     const HARD_DROP_MIN_PIXELS = 80; 
-    const HARD_DROP_COOLDOWN = 120; // 120毫秒物理冷却锁，彻底屏蔽高速揉搓产生的电信号噪音
+    const HARD_DROP_COOLDOWN = 120; // 两次直降间的输入冷却时间（毫秒）
 
     // --- 智能起名系统 ---
     function askPlayerName() {
@@ -531,7 +535,7 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
         } catch (e) {}
     }
 
-    function playSound(type) {
+    function playSound(type, delay = 0) {
         if (!soundEnabled) return;
         try {
             initAudio();
@@ -543,7 +547,7 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.connect(gain); gain.connect(audioCtx.destination);
-            const now = audioCtx.currentTime;
+            const now = audioCtx.currentTime + delay;
 
             if (type === 'rotate') {
                 osc.type = 'triangle'; osc.frequency.setValueAtTime(300, now);
@@ -567,6 +571,18 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
             } else if (type === 'tetris') {
                 osc.type='square'; [392,523.25,659.25,783.99,1046.5,1318.5].forEach((f,i)=>osc.frequency.setValueAtTime(f,now+i*.065));
                 gain.gain.setValueAtTime(.20,now); gain.gain.exponentialRampToValueAtTime(.01,now+.48); osc.start(now); osc.stop(now+.48);
+
+                const impact = audioCtx.createOscillator();
+                const impactGain = audioCtx.createGain();
+                impact.type = 'triangle';
+                impact.frequency.setValueAtTime(120, now);
+                impact.frequency.exponentialRampToValueAtTime(48, now + .16);
+                impactGain.gain.setValueAtTime(.19, now);
+                impactGain.gain.exponentialRampToValueAtTime(.001, now + .18);
+                impact.connect(impactGain);
+                impactGain.connect(audioCtx.destination);
+                impact.start(now);
+                impact.stop(now + .18);
             }
         } catch (e) {}
     }
@@ -613,6 +629,11 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
 
     function resetGame() {
         board = Array.from({length: ROW}, () => Array(COL).fill(0));
+        lineClearEffects = [];
+        lineClearFx.classList.remove('show');
+        scorePop.classList.remove('show');
+        activeTouch = null;
+        lastHardDropTime = -Infinity;
         score = 0; level = 1; linesClearedTotal = 0; baseSpeed = 1000; isPaused = false;
         pauseOverlay.classList.remove('show');
         document.getElementById('score').innerText = score;
@@ -643,6 +664,8 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
         for(let r=0; r<ROW; r++) {
             for(let c=0; c<COL; c++) { if(board[r][c] > 0) drawBlock(ctx, c, r, board[r][c]); }
         }
+
+        drawLineClearEffects(performance.now());
 
         if(currentPiece.matrix) {
             currentPiece.matrix.forEach((row, rIndex) => {
@@ -711,32 +734,131 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
         });
     }
 
-    function showLineClearEffect(lines, gained) {
-        const names = {1:'SINGLE!',2:'DOUBLE!',3:'TRIPLE!',4:'TETRIS!'};
-        lineClearFx.className = 'line-clear-fx ' + ['','one','two','three','four'][lines];
-        clearText.textContent = names[lines] || 'CLEAR!';
+    function showLineClearEffect(clearedRows, gained) {
+        const style = LINE_CLEAR_STYLES[clearedRows.length];
+        const quiet = reducedMotion.matches;
+        const rows = clearedRows.map(({ row, cells }, index) => ({
+            y: row * BLOCK_SIZE,
+            delay: index * style.stagger,
+            cells,
+            fragments: quiet ? [] : cells.flatMap((value, col) => {
+                const x = (col + .5) * BLOCK_SIZE;
+                return Array.from({ length: style.fragments }, () => ({
+                    x,
+                    color: COLORS[value],
+                    dx: (x - canvas.width / 2) * .35 + (Math.random() - .5) * 50,
+                    dy: (Math.random() - .65) * (40 + 32 * style.fragments),
+                    size: 2 + Math.random() * (style.fragments + 2),
+                }));
+            }),
+        }));
+        lineClearEffects.push({ startedAt: performance.now(), rows, style, quiet });
+
+        lineClearFx.classList.remove('show');
+        lineClearFx.classList.toggle('four', rows.length === 4);
+        lineClearFx.style.setProperty('--label-color', style.color);
+        lineClearFx.style.setProperty('--label-duration', style.labelDuration + 'ms');
+        lineClearFx.style.setProperty('--impact-delay', style.impact + 'ms');
+        clearText.textContent = style.label;
         scorePop.textContent = '+' + gained;
-        lineClearFx.classList.remove('show'); scorePop.classList.remove('show');
-        void lineClearFx.offsetWidth; void scorePop.offsetWidth;
-        lineClearFx.classList.add('show'); scorePop.classList.add('show');
-        canvas.classList.remove('line-shake'); void canvas.offsetWidth; canvas.classList.add('line-shake');
-        setTimeout(() => lineClearFx.classList.remove('show'), 520);
+        scorePop.classList.remove('show');
+        void lineClearFx.offsetWidth;
+        lineClearFx.classList.add('show');
+        scorePop.classList.add('show');
+        playSound(style.sound, style.impact / 1000);
+    }
+
+    function drawLineClearEffects(now) {
+        if (!lineClearEffects.length) return;
+
+        ctx.save();
+        lineClearEffects = lineClearEffects.filter(({ startedAt, rows, style, quiet }) => {
+            const elapsed = Math.max(0, now - startedAt);
+            const duration = style.impact + style.burst;
+            if (elapsed >= duration + rows[rows.length - 1].delay) return false;
+
+            for (const { y, cells, fragments, delay } of rows) {
+                const age = elapsed - delay;
+                if (age < 0 || age >= duration) continue;
+                const centerY = y + BLOCK_SIZE / 2;
+
+                if (quiet) {
+                    ctx.globalAlpha = .8 * (1 - age / duration);
+                    ctx.strokeStyle = style.color;
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(2, y + 2, canvas.width - 4, BLOCK_SIZE - 4);
+                    continue;
+                }
+
+                if (age < style.impact) {
+                    const charge = age / style.impact;
+                    ctx.globalAlpha = .45 + .4 * charge;
+                    cells.forEach((value, col) => {
+                        ctx.fillStyle = COLORS[value];
+                        ctx.fillRect(col * BLOCK_SIZE + 1, y + 2, BLOCK_SIZE - 2, BLOCK_SIZE - 4);
+                    });
+                    ctx.globalAlpha = .15 + .4 * charge;
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, y + 2, canvas.width, BLOCK_SIZE - 4);
+                    continue;
+                }
+
+                const progress = (age - style.impact) / style.burst;
+                const fade = 1 - progress;
+                const spread = 1 - (1 - Math.min(1, progress * 3)) ** 3;
+                const beamWidth = canvas.width * (.18 + .82 * spread);
+                const beamX = (canvas.width - beamWidth) / 2;
+                const beamHeight = (style.fragments * 5 + 3) * fade;
+                ctx.globalAlpha = .8 * fade ** 2;
+                ctx.fillStyle = style.color;
+                ctx.fillRect(beamX, centerY - beamHeight / 2, beamWidth, beamHeight);
+                ctx.globalAlpha = fade ** 3;
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(beamX, centerY - 1, beamWidth, 2);
+
+                ctx.globalAlpha = .9 * fade;
+                for (const { x, color, dx, dy, size } of fragments) {
+                    ctx.fillStyle = color;
+                    ctx.fillRect(
+                        Math.round(x + dx * progress),
+                        Math.round(centerY + dy * progress + 45 * progress ** 2),
+                        size * (.5 + .5 * fade),
+                        size * (.5 + .5 * fade)
+                    );
+                }
+            }
+
+            if (rows.length === 4 && !quiet && elapsed >= style.impact) {
+                const progress = (elapsed - style.impact) / style.burst;
+                const centerY = (rows[0].y + rows[rows.length - 1].y + BLOCK_SIZE) / 2;
+                const height = (rows[0].y - rows[rows.length - 1].y) + 160 * progress;
+                ctx.globalAlpha = .85 * (1 - progress) ** 2;
+                ctx.strokeStyle = style.color;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(2, centerY - height / 2, canvas.width - 4, height);
+            }
+            return true;
+        });
+        ctx.restore();
     }
 
     function arenaSweep() {
-        let rowsClearedInTurn = 0;
-        outer: for (let r = ROW - 1; r >= 0; --r) {
-            for (let c = 0; c < COL; ++c) { if (board[r][c] === 0) continue outer; }
-            const row = board.splice(r, 1)[0].fill(0);
-            board.unshift(row); ++r; rowsClearedInTurn++;
-        }
+        const clearedRows = [];
+        const remainingRows = [];
+        // 在棋盘压缩前记录每行原来的位置和颜色。
+        board.forEach((cells, row) => {
+            if (cells.every(value => value !== 0)) clearedRows.push({ row, cells: cells.slice() });
+            else remainingRows.push(cells);
+        });
+        const rowsClearedInTurn = clearedRows.length;
 
         if (rowsClearedInTurn > 0) {
+            const emptyRows = Array.from({ length: rowsClearedInTurn }, () => Array(COL).fill(0));
+            board = emptyRows.concat(remainingRows);
             const lineScore = [0, 100, 300, 500, 800][rowsClearedInTurn] * level;
             score += lineScore; linesClearedTotal += rowsClearedInTurn;
             document.getElementById('score').innerText = score;
-            showLineClearEffect(rowsClearedInTurn, lineScore);
-            playSound(['','single','double','triple','tetris'][rowsClearedInTurn]);
+            showLineClearEffect(clearedRows.reverse(), lineScore);
 
             let newLevel = Math.floor(linesClearedTotal / 10) + 1;
             if (newLevel !== level) {
@@ -753,12 +875,10 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
     }
 
     function playerHardDrop() {
-        // 硬降只改变Y坐标，锁定触发瞬间的X坐标，防止快速下滑产生横向漂移。
-        const lockedX = currentPiece.x;
-
-        while (!collide(board, currentPiece)) { currentPiece.y++; }
-        currentPiece.y--;
-        currentPiece.x = lockedX;
+        // 按当前列向下探测落点，锁定时只写回纵坐标。
+        const nextPosition = { ...currentPiece, y: currentPiece.y + 1 };
+        while (!collide(board, nextPosition)) nextPosition.y++;
+        currentPiece.y = nextPosition.y - 1;
 
         merge(board, currentPiece);
         playSound('drop');
@@ -794,6 +914,7 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
         if (inTutorial) return; 
         isPaused = !isPaused;
         if (isPaused) {
+            activeTouch = null;
             overlayTitle.innerText = "游戏暂停";
             overlayTitle.style.color = "#FBBC05";
             btnResume.innerText = "继续游戏";
@@ -823,89 +944,85 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
             return;
         }
 
-        const touch = e.touches[0];
-        touchStartX = touch.clientX;
-        touchStartY = touch.clientY;
-        lastGridX = 0;
-        lastGridY = 0;
-        isSwipeAction = false;
-        verticalSwipeLocked = false;
-        hasHardDroppedThisTouch = false;
-        touchPieceSerial = pieceSerial;
+        if (activeTouch || e.touches.length !== 1) return;
+        const touch = e.changedTouches[0];
+        activeTouch = {
+            identifier: touch.identifier,
+            serial: pieceSerial,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            direction: null,
+            moved: false,
+            gridStep: 0,
+        };
     }, { passive: false });
 
-    touchZone.addEventListener('touchmove', (e) => {
-        if (gameOver || isPaused || inTutorial) return;
-
-        if (e.cancelable) e.preventDefault();
-
-        if (hasHardDroppedThisTouch ||
-            touchPieceSerial !== pieceSerial ||
-            performance.now() < inputLockedUntil ||
-            (performance.now() - lastHardDropTime < HARD_DROP_COOLDOWN)) {
-            return;
-        }
-
-        const touch = e.touches[0];
-        const deltaX = touch.clientX - touchStartX;
-        const deltaY = touch.clientY - touchStartY;
+    function applyTouchDrag(gesture, touch) {
+        if (gesture.serial !== pieceSerial) return;
+        const deltaX = touch.clientX - gesture.startX;
+        const deltaY = touch.clientY - gesture.startY;
         const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+        if (absX >= SWIPE_THRESHOLD_X || absY >= SWIPE_THRESHOLD_Y) gesture.moved = true;
 
-        // 一旦确认是明显向下手势，本次手势永久锁死横向输入。
-        if (!verticalSwipeLocked &&
-            deltaY > SWIPE_THRESHOLD_Y * 1.5 &&
-            deltaY > absX * 1.15) {
-            verticalSwipeLocked = true;
+        // 等方向明确后锁定本次手势，中间的斜滑不会提前移动方块。
+        if (!gesture.direction) {
+            if (deltaY >= SWIPE_THRESHOLD_Y && deltaY >= absX * SWIPE_DIRECTION_RATIO) {
+                gesture.direction = 'down';
+            } else if (absX >= SWIPE_THRESHOLD_X && absX >= absY * SWIPE_DIRECTION_RATIO) {
+                gesture.direction = 'horizontal';
+            }
         }
 
-        if (verticalSwipeLocked) {
-            isSwipeAction = true;
+        const now = performance.now();
+        if (now < inputLockedUntil || now - lastHardDropTime < HARD_DROP_COOLDOWN) return;
 
-            // 超过硬降阈值：一次且仅一次硬降。
-            if (deltaY > HARD_DROP_MIN_PIXELS) {
-                hasHardDroppedThisTouch = true;
+        if (gesture.direction === 'down') {
+            if (deltaY >= HARD_DROP_MIN_PIXELS) {
                 playerHardDrop();
                 return;
             }
-
-            // 未达到硬降阈值，只允许向下加速，不处理横移。
-            const currentGridY = Math.trunc(deltaY / SWIPE_THRESHOLD_Y);
-            if (currentGridY > lastGridY && deltaY > 0) {
+            const step = Math.trunc(deltaY / SWIPE_THRESHOLD_Y);
+            if (step > gesture.gridStep) {
+                gesture.gridStep = step;
                 playerDrop();
-                lastGridY = currentGridY;
             }
-            return;
+        } else if (gesture.direction === 'horizontal') {
+            const step = Math.trunc(deltaX / SWIPE_THRESHOLD_X);
+            if (step !== gesture.gridStep) {
+                playerMove(Math.sign(step - gesture.gridStep));
+                gesture.gridStep = step;
+            }
         }
+    }
 
-        // 尚未确认纵向手势时，才允许横向拖拽。
-        const currentGridX = Math.trunc(deltaX / SWIPE_THRESHOLD_X);
-        const currentGridY = Math.trunc(deltaY / SWIPE_THRESHOLD_Y);
+    function findActiveTouch(event) {
+        if (!activeTouch) return null;
+        return Array.from(event.changedTouches).find(touch => touch.identifier === activeTouch.identifier);
+    }
 
-        if (Math.abs(currentGridX) > Math.abs(lastGridX)) {
-            isSwipeAction = true;
-            playerMove(currentGridX > lastGridX ? 1 : -1);
-            lastGridX = currentGridX;
-        }
-
-        if (currentGridY > lastGridY && deltaY > 0) {
-            isSwipeAction = true;
-            playerDrop();
-            lastGridY = currentGridY;
-        }
+    touchZone.addEventListener('touchmove', (e) => {
+        if (gameOver || isPaused || inTutorial) return;
+        if (e.cancelable) e.preventDefault();
+        const touch = findActiveTouch(e);
+        if (touch) applyTouchDrag(activeTouch, touch);
     }, { passive: false });
 
     touchZone.addEventListener('touchend', (e) => {
         if (isPaused || gameOver || inTutorial) return;
         if (e.cancelable) e.preventDefault();
 
-        // 如果这次触摸期间已经完成硬降/换方块，绝不能把 touchend 当成旋转。
-        if (touchPieceSerial !== pieceSerial || hasHardDroppedThisTouch) return;
-
-        if (!isSwipeAction) playerRotate();
+        const touch = findActiveTouch(e);
+        if (!touch) return;
+        const gesture = activeTouch;
+        activeTouch = null;
+        applyTouchDrag(gesture, touch);
+        if (gesture.serial === pieceSerial && !gesture.moved) playerRotate();
     }, { passive: false });
 
-    // 记录触摸开始时对应的是哪个方块
-    let touchPieceSerial = 0;
+    touchZone.addEventListener('touchcancel', (e) => {
+        if (findActiveTouch(e)) activeTouch = null;
+    });
 
     function update(time = 0) {
         if (gameOver || isPaused || inTutorial) return;
@@ -930,6 +1047,7 @@ let verticalSwipeLocked = false; // 向下手势确认后锁死横向移动
         if (document.hidden) {
             if (!isPaused && !gameOver && !inTutorial) {
                 isPaused = true;
+                activeTouch = null;
                 overlayTitle.innerText = "游戏暂停";
                 overlayTitle.style.color = "#FBBC05";
                 btnResume.innerText = "继续游戏";
